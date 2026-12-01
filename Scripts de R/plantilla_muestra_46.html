@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<!-- Plantilla de mapa_barras_muestra_46.R: las marcas /*__...__*/ se reemplazan por Leaflet y los datos -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muestra de 46 municipios</title>
+<!-- Colombia continental: sin el Archipiélago de San Andrés, Providencia y Santa Catalina -->
+<style>/*__LEAFLET_CSS__*/</style>
+<style>
+  :root {
+    /* Colores como en grafico_barras_poblacion: muestra (azul claro), capitales (amarillo, franjas si también
+       son intermedias), intermedias excluidas (tinte gris con contorno negro) y punto de corte (rojo) */
+    --m46: #8dbcf0;
+    --cap: #f2c40f;
+    --exc: #111111;
+    --exc-tinte: #e4e4e4;
+    --corte: #D7191C;
+    --texto: #1a1a1a;
+    --texto-suave: #555;
+    --borde: #d4d4d4;
+    --panel: #f6f6f6;
+    --acento: #1a1a1a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #fff; color: var(--texto);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  }
+  body { display: flex; }
+
+  /* Panel izquierdo fijo: título, muestra, interruptores, convenciones y notas */
+  #panel {
+    width: 350px; flex: none; height: 100%; overflow-y: auto;
+    padding: 22px 20px 18px; background: var(--panel); border-right: 1px solid var(--borde);
+  }
+  h1 { font-size: 19px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+  #subtitulo { font-size: 13px; line-height: 1.45; color: var(--texto-suave); margin: 0; }
+  #alcance {
+    margin: 10px 0 0; padding: 7px 10px; font-size: 12.5px; line-height: 1.4;
+    background: #fff; border-left: 3px solid var(--acento);
+  }
+  .seccion { margin-top: 18px; }
+  .etiqueta {
+    font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--texto-suave); margin-bottom: 7px;
+  }
+
+  /* Muestra fija (siempre visible) e interruptores de capas (independientes) */
+  #capas { display: grid; gap: 6px; }
+  .capa {
+    font: inherit; font-size: 13px; line-height: 1.3; padding: 8px 10px; color: var(--texto);
+    text-align: left; background: #fff; border: 1px solid #bdbdbd; border-radius: 4px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .capa.fija { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+  .capa.fija small { display: block; color: var(--texto-suave); font-size: 11.5px; }
+  button.capa { cursor: pointer; width: 100%; }
+  button.capa:hover { border-color: var(--acento); }
+  button.capa[aria-pressed="true"] { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+  button.capa[aria-pressed="false"] .muestra-color { opacity: .35; }
+  button.capa:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+  .interruptor { position: relative; width: 26px; height: 15px; flex: none; border-radius: 8px; background: #c4c4c4; transition: background .15s; }
+  .interruptor::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px;
+    border-radius: 50%; background: #fff; transition: transform .15s;
+  }
+  [aria-pressed="true"] .interruptor, .fija .interruptor { background: var(--acento); }
+  [aria-pressed="true"] .interruptor::after, .fija .interruptor::after { transform: translateX(11px); }
+  .fija .interruptor { opacity: .45; }
+  .muestra-color { flex: none; display: block; }
+
+  .leyenda-item { display: flex; align-items: center; gap: 9px; font-size: 13px; margin: 6px 0; }
+  .leyenda-item svg { flex: none; }
+  .nota { font-size: 11.5px; line-height: 1.45; color: var(--texto-suave); }
+  .nota p { margin: 0 0 6px; }
+  code { font-family: Menlo, Consolas, monospace; font-size: .92em; }
+  [hidden] { display: none !important; }
+
+  /* Área principal: menú flotante de vistas arriba al centro y una vista visible a la vez */
+  #contenedor { flex: 1; position: relative; min-width: 0; }
+  #vistas {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1100;
+    display: flex; gap: 3px; padding: 3px;
+    background: #fff; border: 1px solid #bdbdbd; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, .15);
+  }
+  #vistas button {
+    font: inherit; font-size: 13.5px; padding: 7px 18px; cursor: pointer; color: var(--texto);
+    background: transparent; border: 0; border-radius: 4px; white-space: nowrap;
+  }
+  #vistas button:hover:not([aria-pressed="true"]) { background: #ececec; }
+  #vistas button[aria-pressed="true"] { background: var(--acento); color: #fff; font-weight: 600; }
+  #vistas button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+  #vista-mapa, #vista-barras { position: absolute; inset: 0; }
+
+  /* ---- Vista Mapa: fondo blanco, sin teselas ---- */
+  #mapa { position: absolute; inset: 0; background: #fff; }
+  .leaflet-container { background: #fff; font-family: inherit; }
+  .leaflet-pane > svg { pointer-events: none; }
+  #rosa { position: absolute; top: 14px; right: 14px; width: 86px; height: 86px; z-index: 1000; pointer-events: none; }
+
+  /* Caja de conteo: flota en la esquina inferior derecha del mapa */
+  #caja-conteo {
+    position: absolute; right: 14px; bottom: 24px; z-index: 1000;
+    width: 340px; max-width: calc(100% - 28px); max-height: calc(100% - 130px); overflow-y: auto;
+    background: rgba(255, 255, 255, .96); border: 1px solid #bdbdbd; border-radius: 4px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .15); padding: 12px 14px;
+  }
+  #caja-conteo .titulo-caja { font-size: 12.5px; font-weight: 700; text-align: center; margin-bottom: 6px; }
+  #conteo { font-size: 12.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+  #conteo table { width: 100%; border-collapse: collapse; }
+  #conteo td { padding: 2px 0; vertical-align: middle; }
+  #conteo td.n { text-align: right; font-weight: 600; padding-left: 10px; white-space: nowrap; }
+  #conteo td.sw { width: 32px; }
+  #conteo .subtitulo-tabla { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--texto-suave); padding-top: 10px; }
+  #conteo tr.total td { border-top: 1px solid var(--borde); padding-top: 6px; }
+
+  /* Ficha (banner) de cada municipio: ventana emergente del mapa y ficha de las barras */
+  .leaflet-popup-content { margin: 10px 13px; font-size: 13px; line-height: 1.45; }
+  .pop-nombre { font-weight: 700; font-size: 14.5px; }
+  .pop-dpto { color: var(--texto-suave); margin-bottom: 7px; }
+  .pop-cat { display: flex; align-items: center; gap: 7px; margin-top: 4px; }
+  .pop-fila { margin-top: 6px; }
+  .leaflet-tooltip { font-size: 12.5px; font-weight: 600; }
+
+  /* ---- Vista Barras/Tabla: gráfico arriba y tabla debajo, con desplazamiento vertical ---- */
+  #vista-barras { overflow-y: auto; padding-top: 58px; }
+  #encabezado { padding: 0 18px 4px; font-size: 13.5px; line-height: 1.5; color: var(--texto-suave); }
+  #encabezado b { color: var(--texto); }
+  #grafico { position: relative; height: max(440px, 64vh); overflow-x: auto; overflow-y: hidden; }
+  #barras { display: block; }
+  #barras text { font-family: inherit; }
+  .valor { font-size: 10px; fill: var(--texto); font-variant-numeric: tabular-nums; }
+  .nombre { font-size: 10.5px; fill: var(--texto); }
+  .eje { font-size: 11px; fill: var(--texto-suave); font-variant-numeric: tabular-nums; }
+  .col { cursor: pointer; outline: none; }
+  .col .fondo { fill: transparent; }
+  .col:hover .fondo, .col:focus-visible .fondo, .col.activa .fondo { fill: #ededed; }
+  .col:hover .nombre, .col:focus-visible .nombre, .col.activa .nombre,
+  .col:hover .valor, .col:focus-visible .valor, .col.activa .valor { font-weight: 700; }
+  #tip {
+    position: absolute; pointer-events: none; z-index: 6; display: none; white-space: nowrap;
+    background: #fff; border: 1px solid #bdbdbd; border-radius: 3px; padding: 4px 8px;
+    font-size: 12.5px; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+  #ficha {
+    position: absolute; z-index: 7; display: none; width: 300px;
+    background: #fff; border-radius: 12px; padding: 10px 30px 11px 13px;
+    font-size: 13px; line-height: 1.45; box-shadow: 0 3px 14px rgba(0,0,0,.4);
+  }
+  #ficha-cerrar {
+    position: absolute; top: 4px; right: 6px; border: 0; background: none; cursor: pointer;
+    font: 18px/1 inherit; color: #757575; padding: 4px;
+  }
+  #ficha-cerrar:hover { color: #000; }
+
+  /* Tabla de los 46 municipios (ordenable por columna) */
+  #tabla-seccion { padding: 18px 18px 32px; }
+  #tabla-seccion h2 { font-size: 15px; margin: 0 0 4px; }
+  #tabla-seccion p { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 10px; }
+  #tabla-envoltura { overflow-x: auto; }
+  table.datos { border-collapse: collapse; width: 100%; max-width: 980px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.datos th { text-align: left; border-bottom: 2px solid #262626; padding: 0; white-space: nowrap; }
+  table.datos th button {
+    font: inherit; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+    color: var(--texto-suave); background: none; border: 0; padding: 7px 8px; cursor: pointer; width: 100%; text-align: inherit;
+  }
+  table.datos th button:hover { color: var(--texto); }
+  table.datos th[aria-sort="ascending"] button::after { content: " ▲"; }
+  table.datos th[aria-sort="descending"] button::after { content: " ▼"; }
+  table.datos th[aria-sort] button { color: var(--texto); }
+  table.datos .num { text-align: right; }
+  table.datos td { padding: 5px 8px; border-bottom: 1px solid #ebebeb; }
+  table.datos tbody tr:hover { background: #f4f4f4; }
+  .grupo { display: flex; align-items: center; gap: 8px; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    #panel { width: 100%; height: auto; max-height: 42vh; border-right: 0; border-bottom: 1px solid var(--borde); padding: 16px; }
+    #contenedor { flex: 1; min-height: 58vh; }
+    #rosa { width: 64px; height: 64px; top: 60px; }
+    #caja-conteo { right: 8px; bottom: 28px; width: 280px; max-height: 50%; padding: 8px 10px; }
+    #conteo { font-size: 12px; }
+  }
+</style>
+</head>
+<body data-vista="mapa">
+
+<!-- Patrón de franjas diagonales: ciudad intermedia (azul) que además es capital (amarillo) -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+  <defs>
+    <pattern id="rayas" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)">
+      <rect x="0" y="0" width="5" height="10" fill="#8dbcf0"/>
+      <rect x="5" y="0" width="5" height="10" fill="#f2c40f"/>
+    </pattern>
+  </defs>
+</svg>
+
+<aside id="panel">
+  <h1>Muestra de 46 municipios: ciudades intermedias y capitales departamentales</h1>
+  <p id="subtitulo"></p>
+  <p id="alcance"><b>Colombia continental:</b> se excluye el Archipiélago de San Andrés, Providencia y Santa Catalina; por eso las capitales departamentales son 31 (30 departamentos continentales y Bogotá).</p>
+
+  <div class="seccion">
+    <div class="etiqueta">Muestra</div>
+    <div class="capa fija" role="note">
+      <span class="interruptor" aria-hidden="true"></span>
+      <svg class="muestra-color" width="22" height="14" aria-hidden="true"><rect width="22" height="14" fill="#8dbcf0"/></svg>
+      <span>46 municipios: 37 ciudades intermedias + 9 capitales<small>Siempre visible</small></span>
+    </div>
+  </div>
+
+  <div class="seccion">
+    <div class="etiqueta">Capas</div>
+    <div id="capas" role="group" aria-label="Capas visibles"></div>
+  </div>
+
+  <div class="seccion">
+    <div class="etiqueta">Convenciones</div>
+    <div class="leyenda-item" data-capa="cap">
+      <svg width="22" height="14" aria-hidden="true"><rect width="22" height="14" fill="url(#rayas)"/></svg>
+      <span>Franjas: ciudad intermedia (37) que además es capital departamental</span>
+    </div>
+    <div class="leyenda-item" data-capa="cap">
+      <svg width="22" height="14" aria-hidden="true"><rect width="22" height="14" fill="#f2c40f"/></svg>
+      <span>Amarillo: capital departamental fuera de las 37 intermedias</span>
+    </div>
+    <div class="leyenda-item" data-vistas="mapa" data-capa="exc">
+      <svg width="22" height="14" aria-hidden="true"><rect x="1.5" y="1.5" width="19" height="11" fill="#e4e4e4" stroke="#111" stroke-width="3"/></svg>
+      <span>Contorno negro: intermedia excluida por ser PNIS High Probability (fuera de la muestra)</span>
+    </div>
+    <div class="leyenda-item" data-vistas="barras" data-capa="corte">
+      <svg width="22" height="16" aria-hidden="true"><line x1="11" y1="1" x2="11" y2="15" stroke="#D7191C" stroke-width="3" stroke-dasharray="4 3"/></svg>
+      <span>Punto de corte: separa los municipios con población menor o igual (izquierda) y mayor (derecha) a 150.000 en 2013</span>
+    </div>
+    <div class="leyenda-item" data-vistas="mapa">
+      <svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#000" stroke-width="1.6"/></svg>
+      <span>Límite departamental</span>
+    </div>
+    <div class="leyenda-item" data-vistas="mapa">
+      <svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="#000" stroke-width="0.6"/></svg>
+      <span>Límite municipal</span>
+    </div>
+  </div>
+
+  <div class="seccion nota">
+    <p data-vistas="mapa">Pase el cursor sobre un municipio coloreado para ver su nombre y haga clic para ver su ficha. Acerque o aleje con la rueda del ratón o los botones + / −, y arrastre para desplazarse.</p>
+    <p data-vistas="barras">Escala logarítmica: cada línea principal multiplica la población por 10. El número sobre cada barra es la población redondeada (143k = 143.000 habitantes; 2,42M = 2.420.000). Pase el cursor sobre una barra para ver el municipio y haga clic para ver su ficha. Haga clic en el encabezado de una columna de la tabla para ordenarla.</p>
+    <p>Muestra: Master.do, sección 13 (<code>mpios_muestra_capitales.dta</code>): las 37 ciudades intermedias de la muestra original (sección 4.1; más de 150.000 habitantes en 2013) y las 9 capitales departamentales continentales que no están entre ellas. Capitales: código DANE terminado en 001, sin Agua de Dios. Intermedias excluidas: las 2 del universo de 39 que son PNIS alta probabilidad (sección 12). Población total 2013 del panel CEDE; nombres y fronteras del MGN 2021 (DANE).</p>
+    <p data-vistas="mapa">Fronteras simplificadas (/*__TOLERANCIA__*/ m) para aligerar el archivo.</p>
+  </div>
+</aside>
+
+<main id="contenedor">
+  <nav id="vistas" role="group" aria-label="Vista">
+    <button type="button" data-vista="mapa">Mapa</button>
+    <button type="button" data-vista="barras">Barras/Tabla</button>
+  </nav>
+
+  <section id="vista-mapa" aria-label="Mapa">
+    <div id="mapa"></div>
+    <section id="caja-conteo" aria-label="Conteo de municipios">
+      <div class="titulo-caja">Conteo de municipios</div>
+      <div id="conteo" aria-live="polite"></div>
+    </section>
+    <svg id="rosa" viewBox="-50 -50 100 100" role="img" aria-label="Rosa de los vientos: norte hacia arriba">
+      <circle r="29" fill="#fff" fill-opacity="0.9" stroke="#262626" stroke-width="0.8"/>
+      <circle r="22" fill="none" stroke="#262626" stroke-width="0.4"/>
+      <g stroke="#262626" stroke-width="0.6" stroke-linejoin="round">
+        <g transform="rotate(45)"><polygon points="0,-22 4,-4 0,0" fill="#262626"/><polygon points="0,-22 -4,-4 0,0" fill="#fff"/></g>
+        <g transform="rotate(135)"><polygon points="0,-22 4,-4 0,0" fill="#262626"/><polygon points="0,-22 -4,-4 0,0" fill="#fff"/></g>
+        <g transform="rotate(225)"><polygon points="0,-22 4,-4 0,0" fill="#262626"/><polygon points="0,-22 -4,-4 0,0" fill="#fff"/></g>
+        <g transform="rotate(315)"><polygon points="0,-22 4,-4 0,0" fill="#262626"/><polygon points="0,-22 -4,-4 0,0" fill="#fff"/></g>
+        <g><polygon points="0,-35 6,-6 0,0" fill="#262626"/><polygon points="0,-35 -6,-6 0,0" fill="#fff"/></g>
+        <g transform="rotate(90)"><polygon points="0,-35 6,-6 0,0" fill="#262626"/><polygon points="0,-35 -6,-6 0,0" fill="#fff"/></g>
+        <g transform="rotate(180)"><polygon points="0,-35 6,-6 0,0" fill="#262626"/><polygon points="0,-35 -6,-6 0,0" fill="#fff"/></g>
+        <g transform="rotate(270)"><polygon points="0,-35 6,-6 0,0" fill="#262626"/><polygon points="0,-35 -6,-6 0,0" fill="#fff"/></g>
+      </g>
+      <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="700" text-anchor="middle" fill="#1a1a1a">
+        <text x="0" y="-38" font-size="12">N</text>
+        <text x="0" y="48" font-size="9">S</text>
+        <text x="43" y="3.5" font-size="9">E</text>
+        <text x="-43" y="3.5" font-size="9">O</text>
+      </g>
+    </svg>
+  </section>
+
+  <section id="vista-barras" aria-label="Barras y tabla" hidden>
+    <div id="encabezado"><b>Población total en 2013</b> · 46 municipios ordenados de menor (izquierda) a mayor (derecha) población · escala logarítmica</div>
+    <div id="grafico">
+      <svg id="barras" role="group" aria-label="Población total 2013 de cada municipio de la muestra"></svg>
+      <div id="tip"></div>
+      <div id="ficha" role="dialog" aria-live="polite">
+        <button id="ficha-cerrar" type="button" aria-label="Cerrar">×</button>
+        <div id="ficha-contenido"></div>
+      </div>
+    </div>
+    <div id="tabla-seccion">
+      <h2>Municipios de la muestra (46)</h2>
+      <p>Población total 2013 (panel CEDE). Los colores del grupo siguen la capa de capitales activa.</p>
+      <div id="tabla-envoltura">
+        <table class="datos">
+          <thead><tr id="tabla-cabeza"></tr></thead>
+          <tbody id="tabla-cuerpo"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>/*__LEAFLET_JS__*/</script>
+<script>
+  "use strict";
+
+  const DATOS = /*__DATOS__*/;
+
+  const COLOR = { m46: "#8dbcf0", cap: "#f2c40f", exc: "#111111", tinte: "#e4e4e4", corte: "#D7191C" };
+  const CORTE = 150000;
+  const NS = "http://www.w3.org/2000/svg";
+
+  // Capas (interruptores independientes) y vistas en las que aplican
+  const CAPAS = [
+    { k: "cap",   vistas: ["mapa", "barras"], activa: true,
+      texto: "Capitales departamentales (31: 22 dentro de las 37 intermedias y 9 fuera)" },
+    { k: "exc",   vistas: ["mapa"],           activa: true,
+      texto: "Ciudades intermedias excluidas por ser PNIS High Probability (Tumaco, Uribia)" },
+    { k: "corte", vistas: ["barras"],         activa: true,
+      texto: "Punto de corte: 150.000 habitantes en 2013" }
+  ];
+  const CAPA = Object.fromEntries(CAPAS.map(c => [c.k, c]));
+  let vista = "mapa";
+
+  const todos = DATOS.mpios.features.map(f => f.properties);
+  const muestra = todos.filter(p => p.exc !== 1);                       // los 46
+  const porPob = muestra.slice().sort((a, b) => a.pob - b.pob || a.cod.localeCompare(b.cod));
+  const puesto = Object.fromEntries(porPob.slice().reverse().map((p, i) => [p.cod, i + 1]));   // 1 = más poblado
+
+  const nombre = p => p.mpio + " (" + p.dpto + ")";
+  const miles = n => n.toLocaleString("es-CO");
+  const fmt = (v, d) => v.toLocaleString("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
+  // Población abreviada: 143k; menos de 10.000 con un decimal (9,6k); millones con dos (2,42M)
+  function abreviar(v) {
+    if (v >= 1e6) return fmt(v / 1e6, 2) + "M";
+    if (v >= 1e4) return Math.round(v / 1e3) + "k";
+    return fmt(v / 1e3, 1) + "k";
+  }
+  const etiquetaEje = v => (v >= 1e6 ? (v / 1e6) + "M" : v >= 1e3 ? (v / 1e3) + "k" : String(v)).replace(".", ",");
+
+  // Relleno de un municipio de la muestra: azul; con la capa de capitales, amarillo (capital fuera de las 37)
+  // o franjas azul/amarillo (intermedia que además es capital)
+  function relleno(p) {
+    if (CAPA.cap.activa && p.cap === 1) return p.m37 === 1 ? "url(#rayas)" : COLOR.cap;
+    return COLOR.m46;
+  }
+  const grupoTexto = p => p.exc === 1 ? "Intermedia excluida (PNIS alta prob.)"
+    : p.m37 === 1 ? (p.cap === 1 ? "Ciudad intermedia y capital" : "Ciudad intermedia")
+    : "Capital (fuera de las 37)";
+
+  // Muestra de color (SVG): relleno y contorno grueso opcional
+  function muestraColor(fill, contorno, ancho = 22, alto = 14) {
+    const borde = contorno
+      ? '<rect x="1.5" y="1.5" width="' + (ancho - 3) + '" height="' + (alto - 3) + '" fill="none" stroke="' + contorno + '" stroke-width="3"/>'
+      : "";
+    return '<svg class="muestra-color" width="' + ancho + '" height="' + alto + '" aria-hidden="true">' +
+      '<rect width="' + ancho + '" height="' + alto + '" fill="' + fill + '"/>' + borde + '</svg>';
+  }
+  const muestraDe = p => p.exc === 1 ? muestraColor(COLOR.tinte, COLOR.exc) : muestraColor(relleno(p), null);
+  const lineaCorte = '<svg class="muestra-color" width="22" height="16" aria-hidden="true"><line x1="11" y1="1" x2="11" y2="15" stroke="#D7191C" stroke-width="3" stroke-dasharray="4 3"/></svg>';
+  const muestraCapa = c => c.k === "cap" ? muestraColor(COLOR.cap, null)
+    : c.k === "exc" ? muestraColor(COLOR.tinte, COLOR.exc) : lineaCorte;
+
+  // ---- Ficha del municipio (igual en el mapa y en las barras) ----
+
+  function ficha(p) {
+    const cat = (sw, texto) => '<div class="pop-cat">' + sw + '<span>' + texto + '</span></div>';
+    let filas = "";
+    if (p.exc === 1) {
+      filas += cat(muestraColor(COLOR.tinte, COLOR.exc), "Ciudad intermedia excluida por ser PNIS alta probabilidad (fuera de la muestra de 46)");
+    } else {
+      filas += cat(muestraColor(COLOR.m46, null), "Muestra de 46 municipios");
+      filas += cat(muestraColor(p.m37 === 1 ? COLOR.m46 : "#fff", p.m37 === 1 ? null : "#bdbdbd"),
+                   p.m37 === 1 ? "Ciudad intermedia de la muestra original (37)" : "Fuera de la muestra original de 37 intermedias");
+    }
+    if (p.cap === 1) filas += cat(muestraColor(COLOR.cap, null), "Capital departamental");
+    return '<div class="pop-nombre">' + p.mpio + '</div>' +
+      '<div class="pop-dpto">' + p.dpto + ' · Código DANE ' + p.cod + '</div>' +
+      filas +
+      '<div class="pop-fila">Población 2013: <b>' + miles(p.pob) + '</b>' +
+      (p.exc === 1 ? '' : '<br>Puesto ' + puesto[p.cod] + ' de 46 por población (de mayor a menor)') + '</div>';
+  }
+
+  // =====================================================================
+  // Vista Mapa
+  // =====================================================================
+
+  const mapa = L.map("mapa", {
+    zoomSnap: 0.25, zoomDelta: 0.5, maxZoom: 14,
+    maxBounds: [[-10, -90], [18, -58]], maxBoundsViscosity: 1,
+    attributionControl: false
+  });
+  // En pantallas anchas, el país se encuadra a la izquierda de la caja de conteo flotante
+  const anchoCaja = window.innerWidth > 760 ? document.getElementById("caja-conteo").offsetWidth + 28 : 0;
+  mapa.fitBounds([[-4.25, -79.05], [12.5, -66.85]], { paddingTopLeft: [0, 40], paddingBottomRight: [anchoCaja, 0] });
+  mapa.setMinZoom(mapa.getZoom() - 1);
+  L.control.scale({ metric: true, imperial: false, position: "bottomleft" }).addTo(mapa);
+
+  [["rellenos", 410], ["fronteras", 420], ["dptos", 425], ["contornos", 430]].forEach(([n, z]) => {
+    mapa.createPane(n).style.zIndex = z;
+  });
+  ["fronteras", "dptos", "contornos"].forEach(n => { mapa.getPane(n).style.pointerEvents = "none"; });
+
+  const coleccion = filtro => ({ type: "FeatureCollection", features: DATOS.mpios.features.filter(f => filtro(f.properties)) });
+  const svgRellenos = L.svg({ pane: "rellenos" });
+  const interactivo = (f, capa) => {
+    capa.bindTooltip(() => nombre(f.properties), { sticky: true, direction: "top", offset: [0, -8] });
+    capa.bindPopup(() => ficha(f.properties), { maxWidth: 320 });
+    capa.on({
+      mouseover: e => e.target.setStyle({ stroke: true, color: "#000", weight: 2.5, opacity: 1 }),
+      mouseout:  e => e.target.setStyle({ stroke: false })
+    });
+  };
+
+  // Muestra de 46 (siempre visible)
+  const capaMuestra = L.geoJSON(coleccion(p => p.exc !== 1), {
+    pane: "rellenos", renderer: svgRellenos,
+    style: f => ({ stroke: false, fill: true, fillColor: relleno(f.properties), fillOpacity: 1 }),
+    onEachFeature: interactivo
+  }).addTo(mapa);
+
+  // Intermedias excluidas: tinte gris (interactivo) y contorno negro grueso encima de las fronteras
+  const capaExcluidas = L.geoJSON(coleccion(p => p.exc === 1), {
+    pane: "rellenos", renderer: svgRellenos,
+    style: { stroke: false, fill: true, fillColor: COLOR.tinte, fillOpacity: 1 },
+    onEachFeature: interactivo
+  });
+  const contornoExcluidas = L.geoJSON(coleccion(p => p.exc === 1), {
+    pane: "contornos", interactive: false, renderer: L.svg({ pane: "contornos" }),
+    style: { stroke: true, fill: false, color: COLOR.exc, weight: 3.5, opacity: 1, lineJoin: "round" }
+  });
+
+  // Fronteras municipales y departamentales (canvas, sin interacción)
+  L.geoJSON(DATOS.fondo, {
+    pane: "fronteras", interactive: false,
+    renderer: L.canvas({ pane: "fronteras", padding: 0.5 }),
+    style: { color: "#000", weight: 0.6, opacity: 0.85 }
+  }).addTo(mapa);
+  L.geoJSON(DATOS.dptos, {
+    pane: "dptos", interactive: false,
+    renderer: L.canvas({ pane: "dptos", padding: 0.5 }),
+    style: { color: "#000", weight: 1.4, opacity: 0.9 }
+  }).addTo(mapa);
+
+  // Caja de conteo: composición de la muestra según las capas activas
+  function dibujarConteo() {
+    const n = f => muestra.filter(f).length;
+    const fila = (sw, texto, valor, clase) => '<tr' + (clase ? ' class="' + clase + '"' : '') + '><td class="sw">' + sw +
+      '</td><td>' + texto + '</td><td class="n">' + miles(valor) + '</td></tr>';
+    let html = '<table><tbody><tr><td colspan="3" class="subtitulo-tabla" style="padding-top:0">Muestra</td></tr>';
+    if (CAPA.cap.activa) {
+      html += fila(muestraColor(COLOR.m46, null), "Ciudad intermedia únicamente", n(p => p.m37 === 1 && p.cap !== 1));
+      html += fila(muestraColor("url(#rayas)", null), "Ciudad intermedia + capital", n(p => p.m37 === 1 && p.cap === 1));
+      html += fila(muestraColor(COLOR.cap, null), "Capital únicamente (fuera de las 37)", n(p => p.m37 !== 1 && p.cap === 1));
+    } else {
+      html += fila(muestraColor(COLOR.m46, null), "Ciudades intermedias (muestra original)", n(p => p.m37 === 1));
+      html += fila(muestraColor(COLOR.m46, null), "Capitales fuera de las 37", n(p => p.m37 !== 1));
+    }
+    html += fila("", "Municipios en la muestra", muestra.length, "total");
+    if (CAPA.cap.activa) {
+      html += '<tr><td colspan="3" class="subtitulo-tabla">Por categoría</td></tr>';
+      html += fila(muestraColor(COLOR.cap, null), "Capitales departamentales", n(p => p.cap === 1));
+    }
+    if (CAPA.exc.activa) {
+      html += '<tr><td colspan="3" class="subtitulo-tabla">Fuera de la muestra</td></tr>';
+      html += fila(muestraColor(COLOR.tinte, COLOR.exc), "Intermedias excluidas (PNIS High)", todos.filter(p => p.exc === 1).length);
+    }
+    document.getElementById("conteo").innerHTML = html + "</tbody></table>";
+  }
+
+  // =====================================================================
+  // Vista Barras/Tabla
+  // =====================================================================
+
+  const grafico = document.getElementById("grafico");
+  const svg = document.getElementById("barras");
+  const tip = document.getElementById("tip");
+  const cajaFicha = document.getElementById("ficha");
+  let activa = null;
+
+  const regla = document.createElement("canvas").getContext("2d");
+  regla.font = "10.5px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  const ancho = s => regla.measureText(s).width;
+  const SEN45 = Math.SQRT1_2;
+
+  // Dominio logarítmico en potencias de 10 que contiene a los 46
+  const L0 = Math.floor(Math.log10(porPob[0].pob));
+  const L1 = Math.ceil(Math.log10(porPob[porPob.length - 1].pob));
+
+  function el(tipo, atributos, padre) {
+    const e = document.createElementNS(NS, tipo);
+    Object.entries(atributos).forEach(([k, v]) => e.setAttribute(k, v));
+    if (padre) padre.appendChild(e);
+    return e;
+  }
+
+  // Barra con esquinas superiores redondeadas, anclada a la línea base
+  function barra(x, y, w, h) {
+    const r = Math.max(0, Math.min(3, w / 2, h));
+    return "M" + x + "," + (y + h) + "V" + (y + r) + "Q" + x + "," + y + " " + (x + r) + "," + y +
+           "H" + (x + w - r) + "Q" + (x + w) + "," + y + " " + (x + w) + "," + (y + r) + "V" + (y + h) + "Z";
+  }
+
+  function cerrarFicha() {
+    cajaFicha.style.display = "none";
+    if (activa) activa.classList.remove("activa");
+    activa = null;
+  }
+
+  function abrirFicha(col, p, x, yTope) {
+    cerrarFicha();
+    tip.style.display = "none";
+    activa = col;
+    col.classList.add("activa");
+    document.getElementById("ficha-contenido").innerHTML = ficha(p);
+    cajaFicha.style.display = "block";
+    const w = cajaFicha.offsetWidth, h = cajaFicha.offsetHeight;
+    const W = svg.width.baseVal.value;
+    let top = yTope - h - 12;
+    if (top < 4) top = Math.min(yTope + 12, grafico.clientHeight - h - 4);
+    cajaFicha.style.left = Math.min(Math.max(x - w / 2, 4), W - w - 4) + "px";
+    cajaFicha.style.top = Math.max(4, top) + "px";
+  }
+
+  document.getElementById("ficha-cerrar").addEventListener("click", cerrarFicha);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") cerrarFicha(); });
+  svg.addEventListener("click", e => { if (!e.target.closest(".col")) cerrarFicha(); });
+  grafico.addEventListener("scroll", () => { tip.style.display = "none"; });
+
+  function moverTip(e) {
+    const r = grafico.getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX - r.left + grafico.scrollLeft + 12,
+                              grafico.scrollLeft + grafico.clientWidth - tip.offsetWidth - 4) + "px";
+    tip.style.top = (e.clientY - r.top - 34) + "px";
+  }
+
+  function dibujarBarras() {
+    cerrarFicha();
+    svg.textContent = "";
+    const lista = porPob, n = lista.length;
+
+    const largo = Math.max(...lista.map(p => ancho(p.mpio)));
+    const mr = 16, mt = 58;
+    const ml = Math.max(68, Math.ceil(ancho(lista[0].mpio) * SEN45) + 4);
+    const mb = Math.ceil(largo * SEN45) + 20;
+    const W = Math.max(grafico.clientWidth, ml + mr + n * 17);
+    const H = Math.max(360, grafico.clientHeight);
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+
+    const paso = (W - ml - mr) / n;
+    const bw = Math.min(46, Math.max(4, paso * 0.72));
+    const base = H - mb, ph = base - mt;
+    const y = v => base - (Math.log10(v) - L0) / (L1 - L0) * ph;
+
+    // Rejilla y eje vertical (marcas 1, 2 y 5 × 10^k)
+    const eje = el("g", { "aria-hidden": "true" }, svg);
+    for (let d = L0; d <= L1; d++) {
+      [1, 2, 5].forEach(m => {
+        const v = m * Math.pow(10, d);
+        if (v > Math.pow(10, L1)) return;
+        el("line", { x1: ml, x2: W - mr, y1: y(v), y2: y(v), stroke: m === 1 ? "#dcdcdc" : "#f0f0f0", "stroke-width": 1 }, eje);
+        el("text", { class: "eje", x: ml - 8, y: y(v) + 4, "text-anchor": "end", "font-weight": m === 1 ? 600 : 400 }, eje)
+          .textContent = etiquetaEje(v);
+      });
+    }
+    el("line", { x1: ml, x2: W - mr, y1: base, y2: base, stroke: "#262626", "stroke-width": 1 }, eje);
+    el("line", { x1: ml - 0.5, x2: ml - 0.5, y1: mt - 6, y2: base, stroke: "#262626", "stroke-width": 1 }, eje);
+    el("text", { class: "eje", transform: "translate(14," + (mt + ph / 2) + ") rotate(-90)", "text-anchor": "middle" }, eje)
+      .textContent = "Población total 2013 (escala logarítmica)";
+
+    // Barras: una columna por municipio (zona de clic de toda la altura)
+    lista.forEach((p, i) => {
+      const cx = ml + paso * (i + 0.5);
+      const tope = y(p.pob);
+      const col = el("g", { class: "col", tabindex: 0, role: "button",
+                            "aria-label": nombre(p) + ": " + miles(p.pob) + " habitantes en 2013" }, svg);
+      el("rect", { class: "fondo", x: cx - paso / 2, y: 0, width: paso, height: H }, col);
+      el("path", { d: barra(cx - bw / 2, tope, bw, base - tope), fill: relleno(p) }, col);
+      el("text", { class: "valor", x: cx, y: tope - 4, "dominant-baseline": "middle",
+                   transform: "rotate(-90 " + cx + " " + (tope - 4) + ")" }, col).textContent = abreviar(p.pob);
+      el("text", { class: "nombre", x: cx + 3, y: base + 12, "text-anchor": "end",
+                   transform: "rotate(-45 " + (cx + 3) + " " + (base + 12) + ")" }, col).textContent = p.mpio;
+
+      col.addEventListener("mouseenter", e => {
+        if (activa) return;
+        tip.textContent = nombre(p) + " · " + abreviar(p.pob);
+        tip.style.display = "block";
+        moverTip(e);
+      });
+      col.addEventListener("mousemove", e => { if (!activa) moverTip(e); });
+      col.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+      col.addEventListener("click", () => abrirFicha(col, p, cx, tope));
+      col.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirFicha(col, p, cx, tope); }
+      });
+    });
+
+    // Punto de corte (estilo de grafico_barras_poblacion): línea roja discontinua entre el último municipio
+    // con población <= 150.000 y el primero > 150.000; corte en rojo y conteos con flechas en azul oscuro
+    if (CAPA.corte.activa) {
+      const k = lista.filter(p => p.pob <= CORTE).length;
+      const xc = ml + paso * k;
+      const fs = Math.max(16, Math.min(24, Math.round(paso * 0.9)));
+      const AZUL = "#0b2e6b";
+      const yt = Math.round(fs + 4);
+      const ya = yt - fs * 0.35;
+      const largoFlecha = c => Math.max(28, Math.min(170, paso * c * 0.5));
+      const g = el("g", { "pointer-events": "none" }, svg);
+      el("line", { x1: xc, x2: xc, y1: yt + 6, y2: base + 4, stroke: COLOR.corte, "stroke-width": 3,
+                   "stroke-dasharray": "8 5" }, g);
+      const fondo = el("rect", { fill: "#fff", "fill-opacity": .9, rx: 3 }, g);
+      const etiqueta = (x, ancla, texto, color) => {
+        const t = el("text", { x, y: yt, "text-anchor": ancla, "font-weight": 700, "font-size": fs, fill: color }, g);
+        t.textContent = texto;
+        return t;
+      };
+      const flecha = (x1, dir, L) => {
+        const x2 = x1 + dir * L, h = Math.max(7, fs * 0.5);
+        el("line", { x1, x2: x2 - dir * h * 0.8, y1: ya, y2: ya, stroke: AZUL, "stroke-width": Math.max(2, fs / 8) }, g);
+        el("path", { d: "M" + x2 + " " + ya + "L" + (x2 - dir * h) + " " + (ya - h * 0.55) + "L" + (x2 - dir * h) + " " + (ya + h * 0.55) + "Z",
+                     fill: AZUL }, g);
+      };
+      const c = etiqueta(xc, "middle", abreviar(CORTE), COLOR.corte).getBBox();
+      const sep = fs * 0.5;
+      const izq = etiqueta(c.x - sep, "end", miles(k), AZUL);
+      const der = etiqueta(c.x + c.width + sep, "start", miles(n - k), AZUL);
+      const a = izq.getBBox(), b = der.getBBox();
+      const Li = Math.min(largoFlecha(k), Math.max(20, a.x - 6 - ml - 4));
+      const Ld = Math.min(largoFlecha(n - k), Math.max(20, W - mr - (b.x + b.width + 6) - 4));
+      flecha(a.x - 6, -1, Li);
+      flecha(b.x + b.width + 6, 1, Ld);
+      const xi = a.x - 6 - Li - 4, xd = b.x + b.width + 6 + Ld + 4;
+      fondo.setAttribute("x", xi); fondo.setAttribute("y", Math.min(a.y, b.y) - 2);
+      fondo.setAttribute("width", xd - xi); fondo.setAttribute("height", Math.max(a.height, b.height) + 4);
+    }
+  }
+
+  // ---- Tabla ordenable ----
+
+  const COLUMNAS = [
+    { k: "cod",   t: "Código",          num: false, val: p => p.cod },
+    { k: "mpio",  t: "Municipio",       num: false, val: p => p.mpio },
+    { k: "dpto",  t: "Departamento",    num: false, val: p => p.dpto },
+    { k: "grupo", t: "Grupo",           num: false, val: p => grupoTexto(p) },
+    { k: "pob",   t: "Población 2013",  num: true,  val: p => p.pob },
+    { k: "corte", t: "> 150.000",       num: false, val: p => p.pob > CORTE ? "Sí" : "No" }
+  ];
+  let ordenTabla = { k: "pob", dir: -1 };   // por defecto: de mayor a menor población
+
+  const cabeza = document.getElementById("tabla-cabeza");
+  COLUMNAS.forEach(c => {
+    const th = document.createElement("th");
+    th.className = c.num ? "num" : "";
+    th.dataset.k = c.k;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = c.t;
+    b.addEventListener("click", () => {
+      ordenTabla = { k: c.k, dir: ordenTabla.k === c.k ? -ordenTabla.dir : (c.num ? -1 : 1) };
+      dibujarTabla();
+    });
+    th.appendChild(b);
+    cabeza.appendChild(th);
+  });
+
+  function dibujarTabla() {
+    const col = COLUMNAS.find(c => c.k === ordenTabla.k);
+    const filas = muestra.slice().sort((a, b) => {
+      const va = col.val(a), vb = col.val(b);
+      const d = col.num ? va - vb : String(va).localeCompare(String(vb), "es");
+      return d * ordenTabla.dir || b.pob - a.pob;
+    });
+    cabeza.querySelectorAll("th").forEach(th => {
+      if (th.dataset.k === ordenTabla.k) th.setAttribute("aria-sort", ordenTabla.dir === 1 ? "ascending" : "descending");
+      else th.removeAttribute("aria-sort");
+    });
+    document.getElementById("tabla-cuerpo").innerHTML = filas.map(p =>
+      '<tr><td>' + p.cod + '</td><td>' + p.mpio + '</td><td>' + p.dpto + '</td>' +
+      '<td><span class="grupo">' + muestraDe(p) + grupoTexto(p) + '</span></td>' +
+      '<td class="num">' + miles(p.pob) + '</td><td>' + (p.pob > CORTE ? "Sí" : "No") + '</td></tr>').join("");
+  }
+
+  // =====================================================================
+  // Panel, menú de vistas y actualización
+  // =====================================================================
+
+  const SUBTITULO = {
+    mapa: "Las 37 ciudades intermedias de la muestra original y las 9 capitales departamentales que no están entre ellas. Active o desactive las capitales y las intermedias excluidas.",
+    barras: "Población total 2013 de los 46 municipios, de menor a mayor, y tabla con su detalle. Active o desactive el color de las capitales y el punto de corte de 150.000 habitantes."
+  };
+
+  const contenedorCapas = document.getElementById("capas");
+  CAPAS.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "capa";
+    b.dataset.k = c.k;
+    b.innerHTML = '<span class="interruptor" aria-hidden="true"></span>' + muestraCapa(c) + '<span>' + c.texto + '</span>';
+    b.addEventListener("click", () => { c.activa = !c.activa; actualizar(); });
+    c._boton = b;
+    contenedorCapas.appendChild(b);
+  });
+
+  const botonesVista = document.querySelectorAll("#vistas button");
+  botonesVista.forEach(b => b.addEventListener("click", () => {
+    if (vista === b.dataset.vista) return;
+    vista = b.dataset.vista;
+    actualizar();
+  }));
+
+  function actualizar() {
+    document.body.dataset.vista = vista;
+    botonesVista.forEach(b => b.setAttribute("aria-pressed", b.dataset.vista === vista));
+    document.getElementById("vista-mapa").hidden = vista !== "mapa";
+    document.getElementById("vista-barras").hidden = vista !== "barras";
+    document.getElementById("subtitulo").textContent = SUBTITULO[vista];
+
+    // Interruptores y convenciones: solo los de la vista activa (y de capas activas)
+    CAPAS.forEach(c => {
+      c._boton.hidden = !c.vistas.includes(vista);
+      c._boton.setAttribute("aria-pressed", c.activa);
+    });
+    document.querySelectorAll("#panel [data-vistas], #panel [data-capa]").forEach(e => {
+      const enVista = !e.dataset.vistas || e.dataset.vistas.split(" ").includes(vista);
+      const capaActiva = !e.dataset.capa || CAPA[e.dataset.capa].activa;
+      e.hidden = !(enVista && capaActiva);
+    });
+
+    if (vista === "mapa") {
+      mapa.invalidateSize();
+      capaMuestra.setStyle(f => ({ fillColor: relleno(f.properties) }));
+      [capaExcluidas, contornoExcluidas].forEach(capa => {
+        if (CAPA.exc.activa) capa.addTo(mapa); else capa.remove();
+      });
+      dibujarConteo();
+    } else {
+      mapa.closePopup();
+      dibujarBarras();
+      dibujarTabla();
+    }
+  }
+
+  let espera;
+  window.addEventListener("resize", () => {
+    clearTimeout(espera);
+    espera = setTimeout(() => { if (vista === "barras") dibujarBarras(); }, 120);
+  });
+
+  actualizar();
+</script>
+</body>
+</html>
